@@ -1,4 +1,7 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import * as fontkit from '@pdf-lib/fontkit';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import {
   PDFDocument,
   PDFFont,
@@ -30,7 +33,9 @@ const MAXIMO_PLANTILLAS_EN_MEMORIA = 10;
 const MARGEN_QR_MODULOS = 2;
 const ZONA_HORARIA = 'America/Lima';
 
-const FUENTES: Record<FuentePdf, StandardFonts> = {
+// Fuentes estándar del PDF (no se incrustan) y archivos .ttf del diseño (se incrustan
+// solo las letras usadas). Los .ttf se copian a dist con nest-cli (assets)
+const FUENTES: Record<FuentePdf, StandardFonts | { archivo: string }> = {
   helvetica: StandardFonts.Helvetica,
   'helvetica-negrita': StandardFonts.HelveticaBold,
   times: StandardFonts.TimesRoman,
@@ -38,7 +43,12 @@ const FUENTES: Record<FuentePdf, StandardFonts> = {
   'times-cursiva': StandardFonts.TimesRomanItalic,
   'times-negrita-cursiva': StandardFonts.TimesRomanBoldItalic,
   courier: StandardFonts.Courier,
+  'fredoka-light': { archivo: 'Fredoka-Light.ttf' },
+  inter: { archivo: 'Inter-Regular.ttf' },
 };
+const CARPETA_FUENTES = join(__dirname, '..', '..', '..', 'assets', 'fuentes');
+
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 // Caracteres fuera de Latin-1 que las fuentes estándar del PDF sí tienen
 const WIN_ANSI_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
@@ -58,6 +68,7 @@ export class CertificadoPdfService {
   private readonly logger = new Logger(CertificadoPdfService.name);
   // La URL de la plantilla queda fija en cada certificado, así que se puede guardar el archivo
   private readonly plantillas = new Map<string, Uint8Array>();
+  private readonly archivosFuente = new Map<string, Buffer>();
 
   constructor(private readonly bunnyStorageService: BunnyStorageService) {}
 
@@ -93,13 +104,13 @@ export class CertificadoPdfService {
 
       let fuente = fuentes.get(config.fuente);
       if (!fuente) {
-        fuente = await documento.embedFont(FUENTES[config.fuente]);
+        fuente = await this.incrustarFuente(documento, config.fuente);
         fuentes.set(config.fuente, fuente);
       }
       this.dibujarTexto(
         pagina,
         fuente,
-        textoCompatible(config.prefijo + textos[campo]),
+        textoCompatible(config.prefijo + textos[campo] + config.sufijo),
         config,
       );
     }
@@ -125,6 +136,22 @@ export class CertificadoPdfService {
     }
 
     return Buffer.from(bytes);
+  }
+
+  private async incrustarFuente(
+    documento: PDFDocument,
+    nombre: FuentePdf,
+  ): Promise<PDFFont> {
+    const fuente = FUENTES[nombre];
+    if (typeof fuente === 'string') return documento.embedFont(fuente);
+
+    let bytes = this.archivosFuente.get(fuente.archivo);
+    if (!bytes) {
+      bytes = readFileSync(join(CARPETA_FUENTES, fuente.archivo));
+      this.archivosFuente.set(fuente.archivo, bytes);
+    }
+    documento.registerFontkit(fontkit);
+    return documento.embedFont(bytes, { subset: true });
   }
 
   private dibujarTexto(
@@ -294,6 +321,19 @@ export class CertificadoPdfService {
 }
 
 function formatearFecha(fecha: Date, formato: FormatoFecha): string {
+  if (formato === 'corto') {
+    // 22 dic, 2026
+    const partes = new Intl.DateTimeFormat('es-PE', {
+      day: 'numeric',
+      month: 'numeric',
+      year: 'numeric',
+      timeZone: ZONA_HORARIA,
+    }).formatToParts(fecha);
+    const parte = (tipo: string) =>
+      Number(partes.find((p) => p.type === tipo)?.value ?? 0);
+    return `${parte('day')} ${MESES_CORTOS[parte('month') - 1]}, ${parte('year')}`;
+  }
+
   if (formato === 'numerico') {
     const partes = new Intl.DateTimeFormat('es-PE', {
       day: '2-digit',

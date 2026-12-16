@@ -5,7 +5,6 @@ import {
   EstadoProgresoCurso,
   TipoCertificacion,
 } from '@prisma/client';
-import { randomBytes } from 'crypto';
 import {
   AnularCertificacionDto,
   EmitirCertificacionDto,
@@ -36,8 +35,14 @@ import {
 import { BussinesRuleException } from 'src/shared/domain/exceptions/business-rule.exception';
 import { BunnyStorageService } from './bunny-storage.service';
 import { CertificadoPdfService } from './certificado-pdf.service';
+import {
+  codigoBaseCertificado,
+  codigoConVersion,
+  DatosCodigoCertificado,
+  nombreCursoSinTipo,
+} from './codigo-certificado';
 
-const INTENTOS_CODIGO_UNICO = 5;
+const VERSIONES_MAXIMAS_CODIGO = 50;
 const ZONA_HORARIA = 'America/Lima';
 const FORMATO_ID = /^[0-9a-fA-F]{24}$/;
 
@@ -46,7 +51,7 @@ const MOTIVO_ANULACION_EN_CADENA = 'ANULADO';
 const MOTIVO_REEMISION_EN_CADENA = 'REEMITIDO';
 
 // Un registro normal tarda segundos; la espera máxima en la cola es de 5 minutos
-const MINUTOS_PENDIENTE_TRABADO = 10;
+export const MINUTOS_PENDIENTE_TRABADO = 10;
 
 // Lo que ve cualquiera que escanea el QR: sin ids internos, wallet ni motivo de anulación
 export interface ValidacionCertificado {
@@ -184,7 +189,12 @@ export class CertificacionService {
       idCuentaAsociada: titular.idCuentaAsociada,
       idCurso: dto.idCurso,
       idPlantilla: plantilla.id,
-      codigoCertificado: await this.generarCodigoUnico(),
+      codigoCertificado: await this.generarCodigoUnico({
+        tipoCertificacion: titular.tipoCertificacion,
+        idUsuario: titular.idUsuario,
+        idCuentaAsociada: titular.idCuentaAsociada,
+        nombreCertificado: curso.nombre,
+      }),
       nombreCertificado: curso.nombre,
       nombreTitular,
       tipoCertificacion: titular.tipoCertificacion,
@@ -290,7 +300,7 @@ export class CertificacionService {
         idCuentaAsociada: anterior.idCuentaAsociada,
         idCurso: anterior.idCurso,
         idPlantilla: anterior.idPlantilla,
-        codigoCertificado: await this.generarCodigoUnico(),
+        codigoCertificado: await this.generarCodigoUnico(anterior),
         nombreCertificado: anterior.nombreCertificado,
         nombreTitular: dto.nombreTitular
           ? this.normalizarNombre(dto.nombreTitular)
@@ -666,7 +676,7 @@ export class CertificacionService {
     return this.certificadoPdfService.generar({
       codigoCertificado: certificacion.codigoCertificado,
       nombreTitular: certificacion.nombreTitular,
-      nombreCurso: certificacion.nombreCertificado,
+      nombreCurso: nombreCursoSinTipo(certificacion.nombreCertificado),
       fechaEmision: certificacion.fechaEmision,
       urlPlantilla: certificacion.urlPlantillaSnapshot,
       configuracion: certificacion.configuracionSnapshot,
@@ -875,12 +885,11 @@ export class CertificacionService {
     return nombre.trim().replace(/\s+/g, ' ');
   }
 
-  private async generarCodigoUnico(): Promise<string> {
-    for (let intento = 0; intento < INTENTOS_CODIGO_UNICO; intento++) {
-      const codigo = `CERT-${new Date().getFullYear()}-${randomBytes(5)
-        .toString('hex')
-        .toUpperCase()}`;
-
+  // CERT-NINO-GR-017; si ya existe (reemisión o curso con las mismas iniciales), -2, -3...
+  private async generarCodigoUnico(datos: DatosCodigoCertificado): Promise<string> {
+    const base = codigoBaseCertificado(datos);
+    for (let version = 1; version <= VERSIONES_MAXIMAS_CODIGO; version++) {
+      const codigo = codigoConVersion(base, version);
       if (!(await this.repository.findByCodigo(codigo))) {
         return codigo;
       }
@@ -889,7 +898,7 @@ export class CertificacionService {
     throw new BussinesRuleException(
       'No se pudo generar un código de certificado único',
       HttpStatus.INTERNAL_SERVER_ERROR,
-      { codigoError: 'CODIGO_CERTIFICADO_NO_GENERADO' },
+      { codigoBase: base, codigoError: 'CODIGO_CERTIFICADO_NO_GENERADO' },
     );
   }
 }

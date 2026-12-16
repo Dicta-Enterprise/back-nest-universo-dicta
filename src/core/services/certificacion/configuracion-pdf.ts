@@ -11,9 +11,12 @@ import { BussinesRuleException } from 'src/shared/domain/exceptions/business-rul
  *    (izquierda = inicio, centro = centro, derecha = final del texto)
  *  - en el QR, (x, y) es su esquina superior izquierda
  *
- * Opcionales de cada texto: color, fuente, alineacion, anchoMaximo, prefijo
- * (texto fijo antes del dato, ej. "ID ") y, solo en fechaEmision, formatoFecha
- * ("largo" = 8 de noviembre de 2026, "numerico" = 08 · 11 · 2026).
+ * Opcionales de cada texto: color, fuente, alineacion, anchoMaximo, prefijo y
+ * sufijo (texto fijo antes y después del dato, ej. "ID " o comillas) y, solo en
+ * fechaEmision, formatoFecha ("largo" = 8 de noviembre de 2026,
+ * "numerico" = 08 · 11 · 2026, "corto" = 8 nov, 2026).
+ * Fuentes: las estándar del PDF (helvetica, times, courier...) y las del diseño
+ * de Mundo Dictariano, "fredoka-light" e "inter" (archivos en src/assets/fuentes).
  * En el QR, fondo es el cuadrado detrás del código: un color, o null si el
  * diseño ya trae su recuadro claro.
  *
@@ -39,9 +42,11 @@ export const FUENTES_PDF = [
   'times-cursiva',
   'times-negrita-cursiva',
   'courier',
+  'fredoka-light',
+  'inter',
 ] as const;
 export const ALINEACIONES_PDF = ['izquierda', 'centro', 'derecha'] as const;
-export const FORMATOS_FECHA = ['largo', 'numerico'] as const;
+export const FORMATOS_FECHA = ['largo', 'numerico', 'corto'] as const;
 export const CAMPOS_PDF = [
   'nombreTitular',
   'nombreCurso',
@@ -64,6 +69,7 @@ export interface TextoPdf {
   // Si el texto es más ancho, se achica la letra hasta que entre
   anchoMaximo: number | null;
   prefijo: string;
+  sufijo: string;
   formatoFecha: FormatoFecha;
 }
 
@@ -142,11 +148,13 @@ function leerTexto(valor: unknown, ruta: string, errores: string[]): TextoPdf {
   verificarOpcion(valor.fuente, FUENTES_PDF, `${ruta}.fuente`, errores);
   verificarOpcion(valor.alineacion, ALINEACIONES_PDF, `${ruta}.alineacion`, errores);
   verificarOpcion(valor.formatoFecha, FORMATOS_FECHA, `${ruta}.formatoFecha`, errores);
-  if (
-    valor.prefijo !== undefined &&
-    (typeof valor.prefijo !== 'string' || valor.prefijo.length > 100)
-  ) {
-    errores.push(`${ruta}.prefijo debe ser un texto de hasta 100 caracteres`);
+  for (const extremo of ['prefijo', 'sufijo'] as const) {
+    if (
+      valor[extremo] !== undefined &&
+      (typeof valor[extremo] !== 'string' || valor[extremo].length > 100)
+    ) {
+      errores.push(`${ruta}.${extremo} debe ser un texto de hasta 100 caracteres`);
+    }
   }
 
   return {
@@ -158,6 +166,7 @@ function leerTexto(valor: unknown, ruta: string, errores: string[]): TextoPdf {
     alineacion: (valor.alineacion as AlineacionPdf) ?? 'izquierda',
     anchoMaximo: (valor.anchoMaximo as number) ?? null,
     prefijo: (valor.prefijo as string) ?? '',
+    sufijo: (valor.sufijo as string) ?? '',
     formatoFecha: (valor.formatoFecha as FormatoFecha) ?? 'largo',
   };
 }
