@@ -5,6 +5,7 @@ import { CERTIFICACION_REPOSITORY } from 'src/core/constants/constants';
 import { DefaultCertificacionFactory } from 'src/core/fabricas/certificacion/certificacion.factory';
 import { BlockchainModule } from 'src/core/services/blockchain/blockchain.module';
 import { CertificacionService } from 'src/core/services/certificacion/certificacion.service';
+import { CertificacionAdminService } from 'src/core/services/certificacion/certificacion-admin.service';
 import { BunnyStorageService } from 'src/core/services/certificacion/bunny-storage.service';
 import { CertificadoPdfService } from 'src/core/services/certificacion/certificado-pdf.service';
 import { IntegracionesModule } from 'src/core/services/integraciones/integraciones.module';
@@ -37,6 +38,7 @@ import { CertificacionController } from './certificacion.controller';
       useClass: DefaultCertificacionFactory,
     },
     CertificacionService,
+    CertificacionAdminService,
     CertificadoPdfService,
     BunnyStorageService,
     useCase.EmitirCertificacionUseCase,
@@ -47,6 +49,8 @@ import { CertificacionController } from './certificacion.controller';
     useCase.ReintentarBlockchainCertificacionUseCase,
     useCase.DescargarPdfCertificacionUseCase,
     useCase.ObtenerCertificacionUseCase,
+    useCase.ListarCertificacionesAdminUseCase,
+    useCase.ResumenCertificacionesAdminUseCase,
   ],
 })
 export class CertificacionModule {}
