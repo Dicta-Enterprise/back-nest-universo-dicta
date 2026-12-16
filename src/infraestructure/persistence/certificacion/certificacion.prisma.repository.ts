@@ -12,12 +12,40 @@ import {
   DatosAnulacionCertificacion,
   DatosBlockchainCertificacion,
   DatosNuevaCertificacion,
+  FiltrosCertificacionAdmin,
+  PaginaCertificaciones,
 } from 'src/core/repositories/certificacion/certificacion.repository';
 import { PrismaService } from 'src/core/services/prisma/prisma.service';
 import { ValidationError } from 'src/shared/domain/errors/validation.error';
 
 // Solo sirve para cortar la transacción de reemitir
 class CertificadoYaAnuladoError extends Error {}
+
+const VARIANTES: Record<string, string> = {
+  a: '[aáàäâ]',
+  e: '[eéèëê]',
+  i: '[iíìïî]',
+  o: '[oóòöô]',
+  u: '[uúùüû]',
+  n: '[nñ]',
+};
+
+// "sofia" encuentra "Sofía" y "sofía" encuentra "Sofia"; la frase se busca completa
+// ("sofía ramirez" no trae a las otras Sofías)
+function patronSinTildes(texto: string): string {
+  return texto
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .split('')
+    .map((letra) => {
+      if (VARIANTES[letra]) return VARIANTES[letra];
+      if (/\s/.test(letra)) return '\\s+';
+      return letra.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+    })
+    .join('')
+    .replace(/(\\s\+)+/g, '\\s+');
+}
 
 @Injectable()
 export class CertificacionPrismaRepository implements CertificacionRepository {
@@ -91,6 +119,61 @@ export class CertificacionPrismaRepository implements CertificacionRepository {
       orderBy: { fechaEmision: 'desc' },
     });
     return data.map((c) => this.factory.crearDesdePrisma(c));
+  }
+
+  async buscarAdmin(
+    filtros: FiltrosCertificacionAdmin,
+  ): Promise<PaginaCertificaciones> {
+    const where: Prisma.CertificacionWhereInput = {
+      tipoCertificacion: filtros.tipo,
+      estado: filtros.estado,
+      estadoBlockchain: filtros.estadoBlockchain,
+    };
+
+    if (filtros.desde || filtros.hasta) {
+      where.fechaEmision = { gte: filtros.desde, lte: filtros.hasta };
+    }
+
+    const busqueda = filtros.busqueda?.trim();
+    if (busqueda) {
+      // Prisma no tiene regex para Mongo: primero se buscan los ids con una consulta directa
+      const patron = { $regex: patronSinTildes(busqueda), $options: 'i' };
+      const encontrados = await this.prisma.certificacion.findRaw({
+        filter: {
+          $or: [
+            { nombreTitular: patron },
+            { codigoCertificado: patron },
+            { nombreCertificado: patron },
+          ],
+        },
+        options: { projection: { _id: 1 } },
+      });
+      const ids = (encontrados as unknown as { _id: { $oid: string } }[]).map(
+        (d) => d._id.$oid,
+      );
+
+      const condiciones: Prisma.CertificacionWhereInput[] = [{ id: { in: ids } }];
+      if (/^\d+$/.test(busqueda)) {
+        const id = Number(busqueda);
+        condiciones.push({ idUsuario: id }, { idCuentaAsociada: id });
+      }
+      where.OR = condiciones;
+    }
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.certificacion.findMany({
+        where,
+        orderBy: { fechaEmision: 'desc' },
+        skip: (filtros.pagina - 1) * filtros.limite,
+        take: filtros.limite,
+      }),
+      this.prisma.certificacion.count({ where }),
+    ]);
+
+    return {
+      items: data.map((c) => this.factory.crearDesdePrisma(c)),
+      total,
+    };
   }
 
   async anular(
