@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Res,
   StreamableFile,
   UseGuards,
@@ -38,7 +39,41 @@ export class CertificacionController {
     private reintentarUseCase: useCase.ReintentarBlockchainCertificacionUseCase,
     private descargarPdfUseCase: useCase.DescargarPdfCertificacionUseCase,
     private obtenerUseCase: useCase.ObtenerCertificacionUseCase,
+    private listarAdminUseCase: useCase.ListarCertificacionesAdminUseCase,
+    private resumenAdminUseCase: useCase.ResumenCertificacionesAdminUseCase,
   ) {}
+
+  // Las rutas admin van antes de GET :id para que "admin" no se tome como un id
+  @Get('admin')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiOperation({
+    summary: 'Lista todos los certificados (solo administrador)',
+    description:
+      'Para la gestión del panel admin. Busca por nombre del titular, código o curso, y filtra por tipo, estado, estado en blockchain y fecha de emisión. Cada fila trae los links de Polygonscan y qué acciones (anular, reemitir, reintentar) se pueden hacer.',
+  })
+  @ApiResponse({ status: 200, description: 'Página de certificados.' })
+  @ApiResponse({ status: 400, description: 'Filtros inválidos.' })
+  @ApiResponse({ status: 403, description: 'Necesitas permisos de administrador.' })
+  async listarAdmin(@Query() query: dto.ListarCertificacionesAdminQueryDto) {
+    const result = await this.listarAdminUseCase.execute(query);
+    if (result.isFailure) lanzarErrorHttp(result.error);
+    return { data: result.getValue(), message: 'Certificados obtenidos.' };
+  }
+
+  @Get('admin/resumen')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiOperation({
+    summary: 'Cifras para el dashboard de certificados (solo administrador)',
+    description:
+      'Certificados por estado, tipo y estado en blockchain, y el progreso de los alumnos (activos, cursos completados y avance promedio por curso). examenes viene en null hasta que exista el módulo de exámenes.',
+  })
+  @ApiResponse({ status: 200, description: 'Resumen obtenido.' })
+  @ApiResponse({ status: 403, description: 'Necesitas permisos de administrador.' })
+  async resumenAdmin() {
+    const result = await this.resumenAdminUseCase.execute();
+    if (result.isFailure) lanzarErrorHttp(result.error);
+    return { data: result.getValue(), message: 'Resumen obtenido.' };
+  }
 
   @Get(':id/descargar')
   @UseGuards(JwtAuthGuard)
@@ -78,7 +113,7 @@ export class CertificacionController {
     description:
       'Lo pasa a ANULADA. Si estaba registrado en Polygon, la revocación sigue en segundo plano (estadoBlockchain REGISTRADO → REVOCADO). Después el usuario puede volver a emitirlo.',
   })
-  @ApiParam({ name: 'codigo', example: 'CERT-2026-A1B2C3D4E5' })
+  @ApiParam({ name: 'codigo', example: 'CERT-NINO-GR-017' })
   @ApiResponse({ status: 200, description: 'Certificado anulado.' })
   @ApiResponse({ status: 403, description: 'Necesitas permisos de administrador.' })
   @ApiResponse({ status: 404, description: 'No existe un certificado con ese código.' })
@@ -103,7 +138,7 @@ export class CertificacionController {
     description:
       'Anula el certificado y crea uno nuevo para el mismo titular y curso, con el nombre corregido si se envía. En Polygon el token anterior se revoca y el nuevo va a la misma wallet en una sola transacción, en segundo plano.',
   })
-  @ApiParam({ name: 'codigo', example: 'CERT-2026-A1B2C3D4E5' })
+  @ApiParam({ name: 'codigo', example: 'CERT-NINO-GR-017' })
   @ApiResponse({ status: 201, description: 'Certificado reemitido. Devuelve el certificado nuevo.' })
   @ApiResponse({ status: 403, description: 'Necesitas permisos de administrador.' })
   @ApiResponse({ status: 404, description: 'No existe un certificado con ese código.' })
@@ -128,7 +163,7 @@ export class CertificacionController {
     description:
       'No requiere sesión. Devuelve los datos públicos del certificado, si está vigente o anulado y su registro en Polygon. La revocación se lee en vivo del contrato.',
   })
-  @ApiParam({ name: 'codigo', example: 'CERT-2026-A1B2C3D4E5' })
+  @ApiParam({ name: 'codigo', example: 'CERT-NINO-GR-017' })
   @ApiResponse({ status: 200, description: 'Certificado encontrado. El campo valido indica si está vigente.' })
   @ApiResponse({ status: 404, description: 'No existe un certificado con ese código.' })
   async validar(@Param('codigo') codigo: string) {
@@ -205,7 +240,7 @@ export class CertificacionController {
     description:
       'Sirve para un registro FALLIDO, un PENDIENTE trabado (más de 10 minutos), una reemisión fallida o una revocación que no llegó al contrato. No envía dos veces la misma transacción: si la anterior ya se confirmó, solo actualiza el certificado.',
   })
-  @ApiParam({ name: 'codigo', example: 'CERT-2026-A1B2C3D4E5' })
+  @ApiParam({ name: 'codigo', example: 'CERT-NINO-GR-017' })
   @ApiResponse({ status: 201, description: 'Reintento en proceso.' })
   @ApiResponse({ status: 403, description: 'No es administrador ni el dueño del certificado.' })
   @ApiResponse({ status: 404, description: 'No existe un certificado con ese código.' })

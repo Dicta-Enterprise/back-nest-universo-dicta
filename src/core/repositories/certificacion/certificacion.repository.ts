@@ -1,4 +1,8 @@
-import { EstadoBlockchain, TipoCertificacion } from '@prisma/client';
+import {
+  EstadoBlockchain,
+  EstadoCertificacion,
+  TipoCertificacion,
+} from '@prisma/client';
 import { Certificacion } from 'src/core/entities/certificacion/certificacion.entity';
 
 export interface DatosNuevaCertificacion {
@@ -31,6 +35,22 @@ export interface DatosBlockchainCertificacion {
   txHashRevocacion?: string;
 }
 
+export interface FiltrosCertificacionAdmin {
+  busqueda?: string;
+  tipo?: TipoCertificacion;
+  estado?: EstadoCertificacion;
+  estadoBlockchain?: EstadoBlockchain;
+  desde?: Date;
+  hasta?: Date;
+  pagina: number;
+  limite: number;
+}
+
+export interface PaginaCertificaciones {
+  items: Certificacion[];
+  total: number;
+}
+
 export interface CertificacionRepository {
   crear(datos: DatosNuevaCertificacion): Promise<Certificacion>;
   findById(id: string): Promise<Certificacion | null>;
@@ -45,6 +65,8 @@ export interface CertificacionRepository {
   ): Promise<Certificacion | null>;
   findAllByUsuario(idUsuario: number): Promise<Certificacion[]>;
   findAllByCuentaAsociada(idCuentaAsociada: number): Promise<Certificacion[]>;
+  // Panel admin: todos los certificados, con filtros y paginado (más recientes primero)
+  buscarAdmin(filtros: FiltrosCertificacionAdmin): Promise<PaginaCertificaciones>;
   // Devuelven null si el certificado ya no estaba EMITIDA (otro admin se adelantó)
   anular(
     id: string,
